@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      app: orders-api
+  template:
+    metadata:
+      labels:
+        app: orders-api
+    spec:
+      containers:
+        - name: api
+          image: {{ .Values.image }}
+          envFrom:
+            - secretRef:
+                name: orders-db
+          env:
+            - name: PGSSLMODE
+              value: {{ .Values.db.sslMode | quote }}
+            - name: PGCONNECT_TIMEOUT
+              value: {{ .Values.db.connectTimeout | quote }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              while true; do
+                if psql -v ON_ERROR_STOP=1 -c "INSERT INTO orders (customer, amount, currency) VALUES ('web', 42.50, 'TRY')"; then
+                  touch /tmp/ready
+                else
+                  rm -f /tmp/ready
+                fi
+                sleep 15
+              done
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/ready"]
+            periodSeconds: 5

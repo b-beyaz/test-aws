@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-migrations
+data:
+  {{- (.Files.Glob "migrations/*.sql").AsConfig | nindent 2 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: orders-migrate
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ .Values.image }}
+          envFrom:
+            - secretRef:
+                name: orders-db
+          env:
+            - name: PGSSLMODE
+              value: {{ .Values.db.sslMode | quote }}
+            - name: PGCONNECT_TIMEOUT
+              value: {{ .Values.db.connectTimeout | quote }}
+          command: ["sh", "-ec"]
+          args:
+            - |
+              psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY)"
+              for f in /migrations/*.sql; do
+                v=$(basename "$f")
+                done=$(psql -v ON_ERROR_STOP=1 -tAc "SELECT 1 FROM schema_migrations WHERE version = '$v'")
+                [ "$done" = "1" ] && continue
+                echo "applying $v"
+                psql -v ON_ERROR_STOP=1 -1 -f "$f" -c "INSERT INTO schema_migrations VALUES ('$v')"
+              done
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+      volumes:
+        - name: migrations
+          configMap:
+            name: orders-migrations

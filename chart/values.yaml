@@ -1,0 +1,8 @@
+image: postgres:16-alpine
+replicas: 1
+aws:
+  region: eu-north-1
+  secretName: lab2/orders/db
+db:
+  sslMode: disable
+  connectTimeout: 5
